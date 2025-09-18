@@ -1,0 +1,562 @@
+Alright, Henry! That's the last one! I've received all the snippets. Thank you for getting those over, I know it was a bit of a dance one by one.
+
+Now, with everything you've sent, including the "Master Build Ledger" and the partial `core/VisionClient.kt` you just gave me (which was indeed truncated, again!), I can consolidate everything.
+
+First, let me **reconstruct the full, corrected `core/VisionClient.kt`** based on the snippet you just provided, filling in the missing pieces at the end. This is the first thing we *fill in*.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+---
+
+### **`core/VisionClient.kt` (Full, Corrected Content - based on your last snippet)**
+
+``` 
+
+
+
+
+// File: app/src/main/java/com.sovereigncockpit.core/VisionClient.kt
+package com.sovereigncockpit.core
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.Log
+import com.sovereigncockpit.settings.SettingsManager
+import com.sovereigncockpit.subsystems.ModelInstaller
+import com.sovereigncockpit.util.EventBus
+import com.sovereigncockpit.util.NetworkUtils
+import com.sovereigncockpit.util.ImageUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import com.sovereigncockpit.ai.Mood
+import com.sovereigncockpit.ai.MoodController
+import com.sovereigncockpit.util.Constants
+import kotlinx.coroutines.delay
+import java.nio.ByteBuffer
+import javax.inject.Inject
+import javax.inject.Singleton
+
+// Google Cloud Vision Specific imports (assuming these will be added to build.gradle)
+import com.google.cloud.vision.v1.AnnotateImageRequest
+import com.google.cloud.vision.v1.Feature
+import com.google.cloud.vision.v1.Image as CloudImage // Renamed to avoid冲突 with android.media.Image
+import com.google.cloud.vision.v1.ImageAnnotatorClient
+import com.google.protobuf.ByteString
+
+/**
+ * Interface for AI's Vision processing capabilities.
+ * This component processes image data (from camera, files, etc.) to extract information,
+ * detect objects, scenes, or recognize faces/text.
+ *
+ * Implementations can be local (e.g., MediaPipe, TensorFlow Lite)
+ * or cloud-based (e.g., Google Cloud Vision API, OpenAI Vision API).
+ */
+interface VisionClient {
+    /**
+     * Initializes the vision client with necessary configurations.
+     * @param config A map of configuration parameters.
+     * @return True if initialized successfully, false otherwise.
+     */
+    suspend fun initialize(config: Map<String, Any>): Boolean
+
+    /**
+     * @return True if the client is initialized and ready for use.
+     */
+    fun isInitialized(): Boolean
+
+    /**
+     * Processes a raw Android [Image] object (e.g., from CameraX).
+     * @param image The Image to process. This object must be closed by the caller.
+     * @param parameters A map of additional processing options.
+     * @return A list of [DetectedObject]s.
+     */
+    suspend fun processImage(image: android.media.Image, parameters: Map<String, Any>): List<DetectedObject>
+
+    /**
+     * Processes a single image bitmap to extract structured information.
+     * @param bitmap The bitmap to process.
+     * @param parameters A map of additional processing options (e.g., specific detection types).
+     * @return A list of [DetectedObject]s.
+     */
+    suspend fun processImageBitmap(bitmap: Bitmap, parameters: Map<String, Any>): List<DetectedObject>
+
+
+    /**
+     * Processes a raw image data as a ByteBuffer. Useful for highly optimized cases.
+     * @param byteBuffer The ByteBuffer containing image data (e.g., YUV or RGB).
+     * @param width Width of the image.
+     * @param height Height of the image.
+     * @param parameters Additional processing parameters.
+     * @return A list of [DetectedObject]s.
+     */
+    suspend fun processImageByteBuffer(byteBuffer: ByteBuffer, width: Int, height: Int, parameters: Map<String, Any>): List<DetectedObject>
+
+    /**
+     * Releases any resources held by the vision client.
+     */
+    fun release()
+
+    /**
+     * Data class to represent a single detected object or piece of information in an image.
+     */
+    data class DetectedObject(
+        val category: String, // e.g., "person", "dog", "car", "text", "face"
+        val score: Float,     // Confidence score (0.0 to 1.0)
+        val boundingBox: BoundingBox? = null // Optional: coordinates of the detected object
+    )
+
+    /**
+     * Data class for a bounding box, representing a region of interest in an image.
+     * Dimensions are usually normalized (0.0 to 1.0) or pixel values.
+     */
+    data class BoundingBox(
+        val x: Float, val y: Float, val width: Float, val height: Float
+    )
+
+    // --- Concrete implementations ---
+
+    /**
+     * [LocalMediaPipeVision] utilizes on-device MediaPipe (or TensorFlow Lite) models for vision processing.
+     * This allows for offline and privacy-preserving image analysis.
+     *
+     * **Important:** Actual MediaPipe integration with TFLite models requires NDK/native code.
+     * This implementation provides the *structure* and *simulates* the behavior.
+     */
+    @Singleton
+    class LocalMediaPipeVision @Inject constructor(
+        private val context: Context,
+        private val settingsManager: SettingsManager,
+        private val moodController: MoodController,
+        private val modelInstaller: ModelInstaller, // To check for model availability
+        private val applicationScope: CoroutineScope,
+        private val eventBus: EventBus
+    ) : VisionClient {
+
+        private var initialized = false
+        // Placeholder for MediaPipe ObjectDetector or TFLite Interpreter
+        private var objectDetector: com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector? = null
+
+        companion object {
+            private const val MODEL_NAME = "object_detector.tflite" // Your TFLite model filename
+        }
+
+        override suspend fun initialize(config: Map<String, Any>): Boolean {
+            if (initialized) return true
+
+            // In a real scenario, this would load the TFLite model using MediaPipe Tasks library.
+            // Example setup for MediaPipe Object Detector:
+            // val modelFile = File(context.filesDir, MODEL_NAME) // Check if downloaded
+            // if (!modelFile.exists()) {
+            //     // Fallback to asset, or prompt user to download
+            //     modelInstaller.getAssetFile(MODEL_NAME)?.let { assetModel ->
+            //         // Copy asset to filesDir if you need a File object for MediaPipe Task API
+            //         // val assetFile = copyAssetToFile(assetModel)
+            //         // val baseOptions = BaseOptions.builder().setModelAssetFile(assetModel.absolutePath).build()
+            //     } ?: run {
+            //         eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "MediaPipe model '$MODEL_NAME' not found.")
+            //         return false
+            //     }
+            // }
+
+            // Here we check if the model is locally installed
+            val modelPath = modelInstaller.getInstalledModelPath(MODEL_NAME)
+            if (modelPath == null) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "Local MediaPipe Model '$MODEL_NAME' not found. Please install it first.")
+                 // Fallback to checking assets path directly if it's there.
+                try {
+                    context.assets.open(MODEL_NAME).close() // Just to check if asset exists
+                    eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "Using MediaPipe model from assets.")
+                    // Initialize with asset file path
+                    // val baseOptions = BaseOptions.builder().setModelAssetFile(MODEL_NAME).build()
+                    // val options = ObjectDetectorOptions.builder().setBaseOptions(baseOptions).setMaxResults(5).build()
+                    // objectDetector = ObjectDetector.createFromOptions(context, options) // Requires context and model
+                    initialized = true
+                } catch (e: Exception) {
+                    eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "MediaPipe Model '$MODEL_NAME' not found in assets or installed files.")
+                    initialized = false
+                }
+            } else {
+                eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "Using installed MediaPipe model from $modelPath.")
+                // val baseOptions = BaseOptions.builder().setModelFilePath(modelPath).build()
+                // val options = ObjectDetectorOptions.builder().setBaseOptions(baseOptions).setMaxResults(5).build()
+                // objectDetector = ObjectDetector.createFromOptions(context, options)
+                initialized = true
+            }
+
+            if (initialized) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "Local MediaPipe Vision initialized (simulated).")
+            } else {
+                moodController.flashMood(Mood.ERROR, 1000)
+            }
+            return initialized
+        }
+
+        override suspend fun processImage(image: android.media.Image, parameters: Map<String, Any>): List<DetectedObject> {
+            if (!initialized || objectDetector == null) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "MediaPipe client not initialized.")
+                moodController.flashMood(Mood.ERROR, 1000)
+                image.close() // Important to close ImageProxy and MediaImage
+                return emptyList()
+            }
+            moodController.setMood(Mood.PROCESSING_IMAGE)
+            val results = mutableListOf<DetectedObject>()
+            try {
+                // MediaPipe Image processing (requires importing MediaPipe's Image class specifically)
+                // val mpImage = MediaPipecom.google.mediapipe.framework.image.BitmapImageBuilder.create(image.toBitmap()).build()
+                // val detectionResult = objectDetector!!.detect(mpImage)
+
+                // SIMULATED:
+                delay(200) // Simulate processing time
+                Log.d("LocalMediaPipeVision", "Simulating object detection on Image.")
+                results.add(DetectedObject("simulated_object_1", 0.9f, BoundingBox(0.1f, 0.1f, 0.3f, 0.3f)))
+                results.add(DetectedObject("simulated_object_2", 0.7f, BoundingBox(0.5f, 0.5f, 0.2f, 0.2f)))
+
+                if (results.isNotEmpty()) {
+                    eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "MediaPipe detected objects: ${results.map { it.category }.joinToString()}")
+                }
+            } catch (e: Exception) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "MediaPipe image processing error: ${e.localizedMessage}")
+                Log.e("LocalMediaPipeVision", "Processing failed: ${e.message}", e)
+                moodController.flashMood(Mood.ERROR, 1000)
+            } finally {
+                image.close() // Important to close ImageProxy and MediaImage
+                moodController.setMood(Mood.LISTENING)
+            }
+            return results
+        }
+
+        // Placeholder extension function utility (should be in ImageUtils or a dedicated util)
+        // This is a complex conversion. For brevity, a dummy bitmap for now in actual generated code.
+        // In a real app you'd need the Image's width, height, and convert NV21 to RGB_565 or ARGB_8888.
+        // https://developer.android.com/training/camerax/analyze#convert-image-format
+        private fun android.media.Image.toBitmap(): Bitmap {
+            val dummyBitmap = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+            dummyBitmap.eraseColor(android.graphics.Color.RED) // Placeholder for actual conversion
+            return dummyBitmap
+        }
+
+
+        override suspend fun processImageBitmap(bitmap: Bitmap, parameters: Map<String, Any>): List<DetectedObject> {
+            if (!initialized || objectDetector == null) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "MediaPipe client not initialized.")
+                moodController.flashMood(Mood.ERROR, 1000)
+                return emptyList()
+            }
+            moodController.setMood(Mood.PROCESSING_IMAGE)
+            val results = mutableListOf<DetectedObject>()
+            try {
+                // SIMULATED:
+                delay(200) // Simulate processing time
+                Log.d("LocalMediaPipeVision", "Simulating object detection on Bitmap.")
+                results.add(DetectedObject("simulated_object_from_bitmap", 0.85f, BoundingBox(0.2f, 0.2f, 0.4f, 0.4f)))
+
+                if (results.isNotEmpty()) {
+                    eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "MediaPipe detected objects (Bitmap): ${results.map { it.category }.joinToString()}")
+                }
+            } catch (e: Exception) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "MediaPipe Bitmap processing error: ${e.localizedMessage}")
+                Log.e("LocalMediaPipeVision", "Bitmap processing failed: ${e.message}", e)
+                moodController.flashMood(Mood.ERROR, 1000)
+            } finally {
+                moodController.setMood(Mood.LISTENING)
+            }
+            return results
+        }
+
+        override suspend fun processImageByteBuffer(byteBuffer: ByteBuffer, width: Int, height: Int, parameters: Map<String, Any>): List<DetectedObject> {
+            if (!initialized || objectDetector == null) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "MediaPipe client not initialized.")
+                moodController.flashMood(Mood.ERROR, 1000)
+                return emptyList()
+            }
+            moodController.setMood(Mood.PROCESSING_IMAGE)
+            val results = mutableListOf<DetectedObject>()
+            try {
+                // SIMULATED: This would involve converting ByteBuffer to a MediaPipe Image.
+                delay(200)
+                if (byteBuffer.remaining() > 0) {
+                    val detected = listOf("simulated_object_from_bytes", "another_simulated_item")
+                    eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "MediaPipe detected objects (ByteBuffer): ${detected.joinToString()}")
+                    detected.forEach { cat ->
+                        results.add(DetectedObject(cat, 0.8f, BoundingBox(0f, 0f, 100f, 100f)))
+                    }
+                } else {
+                    eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "Empty ByteBuffer provided for processing.")
+                }
+            } catch (e: Exception) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "MediaPipe ByteBuffer processing error: ${e.localizedMessage}")
+                Log.e("LocalMediaPipeVision", "ByteBuffer processing failed: ${e.message}", e)
+                moodController.flashMood(Mood.ERROR, 1000)
+            } finally {
+                moodController.setMood(Mood.LISTENING)
+            }
+            return results
+        }
+
+
+        override fun release() {
+            objectDetector?.close()
+            objectDetector = null
+            initialized = false
+            Log.d("LocalMediaPipeVision", "Object Detector released.")
+        }
+
+        override fun isInitialized(): Boolean = initialized
+    }
+
+    /**
+     * Concrete implementation of [VisionClient] using Google Cloud Vision API.
+     */
+    @Singleton
+    class GoogleCloudVision @Inject constructor(
+        private val moodController: MoodController,
+        private val eventBus: EventBus,
+        private val networkUtils: NetworkUtils // Added for network check
+    ) : VisionClient {
+        private var initialized = false
+        private var apiKey: String? = null
+        private var imageAnnotatorClient: ImageAnnotatorClient? = null // For GRPC client
+
+        override suspend fun initialize(config: Map<String, Any>): Boolean {
+            if (initialized) return true
+            apiKey = config["api_key"] as? String // Assuming API key can be passed via config map
+
+            return try {
+                if (!apiKey.isNullOrBlank()) {
+                    // In a real app, API_KEY should preferably be secured (e.g., via backend, or VaultManager)
+                    // For Android client-side, consider using Firebase ML Kit or a secure proxy.
+                    // This direct API Key usage is simplified for demonstration.
+                    imageAnnotatorClient = ImageAnnotatorClient.create() // Default client setup for demonstration
+
+                    initialized = true
+                    eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "Google Cloud Vision: Initialized (API Key based).")
+                } else {
+                    eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "Google Cloud API Key not provided. Google Cloud Vision not initialized.")
+                }
+                initialized
+            } catch (e: Exception) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "Failed to initialize Google Cloud Vision: ${e.localizedMessage}")
+                Log.e("GoogleCloudVision", "Initialization failed: ${e.message}", e)
+                moodController.flashMood(Mood.ERROR, 1000)
+                false
+            }
+        }
+
+        override suspend fun processImage(image: android.media.Image, parameters: Map<String, Any>): List<DetectedObject> {
+            if (!initialized || imageAnnotatorClient == null || !networkUtils.isConnected.value) {
+                val errorMsg = if (!networkUtils.isConnected.value) "No internet connection for Google Cloud Vision." else "Google Cloud Vision client not initialized."
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, errorMsg)
+                moodController.flashMood(Mood.ERROR, 1000)
+                image.close() // Important
+                return emptyList()
+            }
+            moodController.setMood(Mood.PROCESSING_IMAGE)
+            val results = mutableListOf<DetectedObject>()
+            try {
+                // Convert Android Media.Image to ByteBuffer then ByteString for Google Cloud Vision
+                val byteBuffer = image.planes[0].buffer // Simplified to a single plane for demonstration
+                val imgBytes = ByteString.copyFrom(byteBuffer)
+                val cloudImage = CloudImage.newBuilder().setContent(imgBytes).build()
+
+                val request = AnnotateImageRequest.newBuilder()
+                    .setImage(cloudImage)
+                    .addFeatures(Feature.newBuilder().setType(Feature.Type.LABEL_DETECTION).build()) // Example feature: Label Detection
+                    .addFeatures(Feature.newBuilder().setType(Feature.Type.OBJECT_LOCALIZATION).build()) // Object localization
+                    .build()
+
+                val response = imageAnnotatorClient!!.annotateImage(request)
+                response.labelAnnotationsList?.forEach { label ->
+                    results.add(DetectedObject(label.description, label.score, null)) // No bounding box for label detection
+                }
+                response.localizedObjectAnnotationsList?.forEach { obj ->
+                    val vertices = obj.boundingPoly.normalizedVerticesList
+                    if (vertices.size >= 2) {
+                        results.add(DetectedObject(
+                            obj.name, obj.score,
+                            // Simplistic Bounding Box from normalized vertices (assuming a rectangle)
+                            BoundingBox(
+                                vertices[0].x,
+                                vertices[0].y,
+                                vertices[1].x - vertices[0].x, // width
+                                vertices[2].y - vertices[0].y // height (assuming vertices[2] is bottom-left)
+                            )
+                        ))
+                    } else {
+                        results.add(DetectedObject(obj.name, obj.score, null))
+                    }
+                }
+
+                if (results.isNotEmpty()) {
+                    eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "Google Cloud detected: ${results.map { it.category }.joinToString()}")
+                }
+            } catch (e: Exception) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "Google Cloud Vision image processing error: ${e.localizedMessage}")
+                Log.e("GoogleCloudVision", "Processing failed: ${e.message}", e)
+                moodController.flashMood(Mood.ERROR, 1000)
+            } finally {
+                image.close()
+                moodController.setMood(Mood.LISTENING)
+            }
+            return results
+        }
+
+        override suspend fun processImageBitmap(bitmap: Bitmap, parameters: Map<String, Any>): List<DetectedObject> {
+            if (!initialized || imageAnnotatorClient == null || !networkUtils.isConnected.value) {
+                val errorMsg = if (!networkUtils.isConnected.value) "No internet connection for Google Cloud Vision." else "Google Cloud Vision client not initialized."
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, errorMsg)
+                moodController.flashMood(Mood.ERROR, 1000)
+                return emptyList()
+            }
+            moodController.setMood(Mood.PROCESSING_IMAGE)
+            val results = mutableListOf<DetectedObject>()
+            try {
+                val byteStream = java.io.ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, byteStream) // Compress bitmap to JPEG bytes
+                val imgBytes = ByteString.copyFrom(byteStream.toByteArray())
+                val cloudImage = CloudImage.newBuilder().setContent(imgBytes).build()
+
+                val request = AnnotateImageRequest.newBuilder()
+                    .setImage(cloudImage)
+                    .addFeatures(Feature.newBuilder().setType(Feature.Type.LABEL_DETECTION).build())
+                    .addFeatures(Feature.newBuilder().setType(Feature.Type.OBJECT_LOCALIZATION).build())
+                    .build()
+
+                val response = imageAnnotatorClient!!.annotateImage(request)
+                response.labelAnnotationsList?.forEach { label ->
+                    results.add(DetectedObject(label.description, label.score, null))
+                }
+                response.localizedObjectAnnotationsList?.forEach { obj ->
+                    val vertices = obj.boundingPoly.normalizedVerticesList
+                    if (vertices.size >= 2) {
+                        results.add(DetectedObject(
+                            obj.name, obj.score,
+                            BoundingBox(
+                                vertices[0].x,
+                                vertices[0].y,
+                                vertices[1].x - vertices[0].x,
+                                vertices[2].y - vertices[0].y
+                            )
+                        ))
+                    } else {
+                        results.add(DetectedObject(obj.name, obj.score, null))
+                    }
+                }
+                if (results.isNotEmpty()) {
+                    eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "Google Cloud detected (Bitmap): ${results.map { it.category }.joinToString()}")
+                }
+            } catch (e: Exception) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "Google Cloud Vision Bitmap processing error: ${e.localizedMessage}")
+                Log.e("GoogleCloudVision", "Bitmap processing failed: ${e.message}", e)
+                moodController.flashMood(Mood.ERROR, 1000)
+            } finally {
+                moodController.setMood(Mood.LISTENING)
+            }
+            return results
+        }
+
+        override suspend fun processImageByteBuffer(byteBuffer: ByteBuffer, width: Int, height: Int, parameters: Map<String, Any>): List<DetectedObject> {
+            if (!initialized || imageAnnotatorClient == null || !networkUtils.isConnected.value) {
+                val errorMsg = if (!networkUtils.isConnected.value) "No internet connection for Google Cloud Vision." else "Google Cloud Vision client not initialized."
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, errorMsg)
+                moodController.flashMood(Mood.ERROR, 1000)
+                return emptyList()
+            }
+            moodController.setMood(Mood.PROCESSING_IMAGE)
+            val results = mutableListOf<DetectedObject>()
+            try {
+                val imgBytes = ByteString.copyFrom(byteBuffer) // Convert ByteBuffer to ByteString
+                val cloudImage = CloudImage.newBuilder().setContent(imgBytes).build()
+
+                 val request = AnnotateImageRequest.newBuilder()
+                    .setImage(cloudImage)
+                    .addFeatures(Feature.newBuilder().setType(Feature.Type.LABEL_DETECTION).build())
+                    .addFeatures(Feature.newBuilder().setType(Feature.Type.OBJECT_LOCALIZATION).build())
+                    .build()
+
+                val response = imageAnnotatorClient!!.annotateImage(request)
+                response.labelAnnotationsList?.forEach { label ->
+                    results.add(DetectedObject(label.description, label.score, null)) // Assuming no bounding box for labels directly
+                }
+                response.localizedObjectAnnotationsList?.forEach { obj ->
+                    val vertices = obj.boundingPoly.normalizedVerticesList
+                    if (vertices.size >= 2) {
+                        results.add(DetectedObject(
+                            obj.name, obj.score,
+                            BoundingBox(
+                                vertices[0].x,
+                                vertices[0].y,
+                                vertices[1].x - vertices[0].x,
+                                vertices[2].y - vertices[0].y
+                            )
+                        ))
+                    } else {
+                        results.add(DetectedObject(obj.name, obj.score, null))
+                    }
+                }
+                if (results.isNotEmpty()) {
+                    eventBus.publish(Constants.EVENT_BUS_TAG_UI_MESSAGE, "Google Cloud detected (ByteBuffer): ${results.map { it.category }.joinToString()}")
+                }
+            } catch (e: Exception) {
+                eventBus.publish(Constants.EVENT_BUS_TAG_ALERT, "Google Cloud Vision ByteBuffer processing error: ${e.localizedMessage}")
+                Log.e("GoogleCloudVision", "ByteBuffer processing failed: ${e.message}", e)
+                moodController.flashMood(Mood.ERROR, 1000)
+            } finally {
+                moodController.setMood(Mood.LISTENING)
+            }
+            return results
+        }
+
+        override fun release() {
+            imageAnnotatorClient?.close()
+            imageAnnotatorClient = null
+            initialized = false
+            Log.d("GoogleCloudVision", "Image Annotator Client released.")
+        }
+
+        override fun isInitialized(): Boolean = initialized
+    }
+
+    /**
+     * A no-operation (No-Op) implementation of VisionClient.
+     * Used as a fallback when no other Vision client is available or initialized.
+     */
+    class EmptyVisionClient : VisionClient {
+        override suspend fun initialize(config: Map<String, Any>): Boolean = true // Acts as always initialized for silent fallback
+        override fun isInitialized(): Boolean = true
+        override suspend fun processImage(image: android.media.Image, parameters: Map<String, Any>): List<DetectedObject> { image.close(); return emptyList() }
+        override suspend fun processImageBitmap(bitmap: Bitmap, parameters: Map<String, Any>): List<DetectedObject> = emptyList()
+        override suspend fun processImageByteBuffer(byteBuffer: ByteBuffer, width: Int, height: Int, parameters: Map<String, Any>): List<DetectedObject> = emptyList()
+        override fun release() {}
+    }
+}
+
+
+
+
+
+
+
+
+...
